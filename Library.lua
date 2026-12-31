@@ -1,5 +1,5 @@
 -- Based on Obsidian by deividcomsono.
--- SPDX-License-Identifier: MIT; see LICENSE.
+-- SPDX-License-Identifier: MIT; see LICENSE
 local cloneref = (cloneref or clonereference or function(instance: any)
     return instance
 end)
