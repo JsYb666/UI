@@ -1,5 +1,5 @@
 -- Based on Obsidian by deividcomsono.
--- SPDX-License-Identifier: MIT; see LICENSE
+-- SPDX-License-Identifier: MIT; see LICENSE.
 local cloneref = (cloneref or clonereference or function(instance: any)
     return instance
 end)
@@ -12773,24 +12773,26 @@ function Library:CreateWindow(WindowInfo)
         end
 
         for _, Button in Library.TabButtons do
-            if not Button.Icon then
-                Button.FullLabel = Button.FullLabel or Button.Label.Text
-                local LastByte = (utf8.offset(Button.FullLabel, 2) or (#Button.FullLabel + 1)) - 1
-                Button.Label.Text = IsCompact and Button.FullLabel:sub(1, LastByte) or Button.FullLabel
-                Button.Label.Visible = true
-                Button.Label.Position = UDim2.fromOffset(0, 0)
-                Button.Label.Size = UDim2.fromScale(1, 1)
-                Button.Label.TextTruncate = Enum.TextTruncate.AtEnd
-                Button.Label.TextXAlignment = IsCompact and Enum.TextXAlignment.Center or Enum.TextXAlignment.Left
-                continue
+            local LabelTop = IsCompact and Button.Icon and 22 or 0
+            local LabelLeft = not IsCompact and Button.Icon and 30 or 0
+            Button.Button.Size = UDim2.new(1, 0, 0, IsCompact and Button.Icon and 56 or 40)
+            Button.Label.Visible = true
+            Button.Label.Position = UDim2.fromOffset(LabelLeft, LabelTop)
+            Button.Label.Size = UDim2.new(1, -LabelLeft, 1, -LabelTop)
+            Button.Label.TextSize = IsCompact and 12 or 16
+            Button.Label.TextWrapped = IsCompact
+            Button.Label.TextTruncate = Enum.TextTruncate.AtEnd
+            Button.Label.TextXAlignment = IsCompact and Enum.TextXAlignment.Center or Enum.TextXAlignment.Left
+            Button.Padding.PaddingBottom = UDim.new(0, IsCompact and 3 or 11)
+            Button.Padding.PaddingLeft = UDim.new(0, IsCompact and 2 or 12)
+            Button.Padding.PaddingRight = UDim.new(0, IsCompact and 2 or 12)
+            Button.Padding.PaddingTop = UDim.new(0, IsCompact and 3 or 11)
+            if Button.Icon then
+                Button.Icon.AnchorPoint = IsCompact and Vector2.new(0.5, 0) or Vector2.zero
+                Button.Icon.Position = IsCompact and UDim2.new(0.5, 0, 0, 0) or UDim2.fromOffset(0, 0)
+                Button.Icon.Size = IsCompact and UDim2.fromOffset(20, 20) or UDim2.fromScale(1, 1)
+                Button.Icon.SizeConstraint = IsCompact and Enum.SizeConstraint.RelativeXY or Enum.SizeConstraint.RelativeYY
             end
-
-            Button.Label.Visible = not IsCompact
-            Button.Padding.PaddingBottom = UDim.new(0, IsCompact and 6 or 11)
-            Button.Padding.PaddingLeft = UDim.new(0, IsCompact and 6 or 12)
-            Button.Padding.PaddingRight = UDim.new(0, IsCompact and 6 or 12)
-            Button.Padding.PaddingTop = UDim.new(0, IsCompact and 6 or 11)
-            Button.Icon.SizeConstraint = IsCompact and Enum.SizeConstraint.RelativeXY or Enum.SizeConstraint.RelativeYY
         end
     end
 
@@ -13069,6 +13071,7 @@ function Library:CreateWindow(WindowInfo)
             end
 
             table.insert(Library.TabButtons, {
+                Button = TabButton,
                 Label = TabLabel,
                 Padding = ButtonPadding,
                 Icon = TabIcon,
@@ -14737,6 +14740,7 @@ function Library:CreateWindow(WindowInfo)
             end
 
             table.insert(Library.TabButtons, {
+                Button = TabButton,
                 Label = TabLabel,
                 Padding = ButtonPadding,
                 Icon = TabIcon,
@@ -15028,6 +15032,7 @@ function Library:CreateWindow(WindowInfo)
 
         Library.Tabs[Name] = Tab
 
+        ApplyCompact()
         return Tab
     end
 
@@ -15130,6 +15135,7 @@ function Library:CreateWindow(WindowInfo)
             end
 
             table.insert(Library.TabButtons, {
+                Button = TabButton,
                 Label = TabLabel,
                 Padding = ButtonPadding,
                 Icon = TabIcon,
