@@ -1,3 +1,4 @@
+-- Based on Obsidian by deividcomsono.
 local cloneref = (cloneref or clonereference or function(instance: any)
     return instance
 end)
@@ -273,6 +274,7 @@ local Library = {
     OriginalMinSize = Vector2.new(480, 360),
     MinSize = Vector2.new(480, 360),
     DPIScale = 1,
+    TXLayoutRevision = 2,
     CornerRadius = 4,
 
     --// Scheme \\--
@@ -2450,7 +2452,7 @@ function Library:MakeDraggable(
 )
     local StartPos
     local FramePos
-    local Dragging = false
+    local ActiveInput
     local Changed
     local InputBegan
     local InputChanged
@@ -2496,48 +2498,50 @@ function Library:MakeDraggable(
         end
     end
 
+    local function StopDragging()
+        ActiveInput = nil
+        HideSnapGuides()
+        if Changed then
+            Changed:Disconnect()
+            Changed = nil
+        end
+    end
+
+    local function CanDrag()
+        return UI.Visible and Library.IsRobloxFocused and not Library.Unloaded
+            and (IgnoreToggled or Library.Toggled) and (not IsMainWindow or not Library.CantDragForced)
+            and ScreenGui and ScreenGui.Parent
+    end
+
     InputBegan = DragFrame.InputBegan:Connect(function(Input: InputObject)
-        if not IsClickInput(Input) or IsMainWindow and Library.CantDragForced then
+        if ActiveInput or not IsClickInput(Input) or not CanDrag() then
             return
         end
 
         StartPos = Input.Position
         FramePos = UI.Position
-        Dragging = true
+        ActiveInput = Input
 
         Changed = Input.Changed:Connect(function()
-            if Input.UserInputState ~= Enum.UserInputState.End then
-                return
-            end
-
-            Dragging = false
-            HideSnapGuides()
-
-            if Changed and Changed.Connected then
-                Changed:Disconnect()
-                Changed = nil
+            if Input.UserInputState == Enum.UserInputState.End or Input.UserInputState == Enum.UserInputState.Cancel then
+                StopDragging()
             end
         end)
     end)
 
     InputChanged = UserInputService.InputChanged:Connect(function(Input: InputObject)
-        if
-            (not IgnoreToggled and not Library.Toggled)
-            or (IsMainWindow and Library.CantDragForced)
-            or not (ScreenGui and ScreenGui.Parent)
-        then
-            Dragging = false
-            HideSnapGuides()
-
-            if Changed and Changed.Connected then
-                Changed:Disconnect()
-                Changed = nil
-            end
-
+        if not ActiveInput then return end
+        if not CanDrag() then
+            StopDragging()
+            return
+        end
+        if ActiveInput.UserInputType == Enum.UserInputType.Touch then
+            if Input ~= ActiveInput then return end
+        elseif Input.UserInputType ~= Enum.UserInputType.MouseMovement then
             return
         end
 
-        if Dragging and IsHoverInput(Input) then
+        if IsHoverInput(Input) then
             local Delta = Input.Position - StartPos
             local NewX = FramePos.X.Offset + Delta.X
             local NewY = FramePos.Y.Offset + Delta.Y
@@ -2578,39 +2582,27 @@ function Library:MakeDraggable(
         end
     end)
 
-    Library:GiveSignal(InputChanged)
-    Library:GiveSignal(InputBegan)
+    local InputEnded = UserInputService.InputEnded:Connect(function(Input: InputObject)
+        if Input == ActiveInput then StopDragging() end
+    end)
+    local FocusReleased = UserInputService.WindowFocusReleased:Connect(StopDragging)
+    local VisibilityChanged = UI:GetPropertyChangedSignal("Visible"):Connect(function()
+        if not UI.Visible then StopDragging() end
+    end)
+    local Connections = { InputBegan, InputChanged, InputEnded, FocusReleased, VisibilityChanged }
+    for _, Connection in Connections do Library:GiveSignal(Connection) end
 
     UI.Destroying:Once(function()
-        if InputChanged and InputChanged.Connected then
-            InputChanged:Disconnect()
+        StopDragging()
+        for _, Connection in Connections do
+            Connection:Disconnect()
+            local Index = table.find(Library.Signals, Connection)
+            if Index then table.remove(Library.Signals, Index) end
         end
-
-        if InputBegan and InputBegan.Connected then
-            InputBegan:Disconnect()
-        end
-
-        if Changed and Changed.Connected then
-            Changed:Disconnect()
-        end
-
-        if SnapGuideX then
-            SnapGuideX:Destroy()
-        end
-        if SnapGuideY then
-            SnapGuideY:Destroy()
-        end
-
-        local IdxChanged = table.find(Library.Signals, InputChanged)
-        if IdxChanged then
-            table.remove(Library.Signals, IdxChanged)
-        end
-
-        local IdxBegan = table.find(Library.Signals, InputBegan)
-        if IdxBegan then
-            table.remove(Library.Signals, IdxBegan)
-        end
+        if SnapGuideX then SnapGuideX:Destroy() end
+        if SnapGuideY then SnapGuideY:Destroy() end
     end)
+    return StopDragging
 end
 
 function Library:MakeResizable(UI: GuiObject, DragFrame: GuiObject, Callback: (() -> ())?)
@@ -11869,14 +11861,14 @@ function Library:CreateWindow(WindowInfo)
     local CurrentTabInfo
     local CurrentTabLabel
     local CurrentTabDescription
-    local ResizeButton, ResizeGrip, StopResizing
+    local ResizeButton, ResizeGrip, StopResizing, StopDragging
     local Tabs
     local Container
     local BackgroundImage
     local HasBackgroundImage = false
     local BottomBackground
     local BottomBar, BottomClip, BottomLine
-    local FooterHeight = Library.IsMobile and WindowInfo.Resizable and 44 / Library.DPIScale or 20
+    local FooterHeight = Library.IsMobile and 20 / Library.DPIScale or 20
     local BottomBackgroundCorner
     local FooterLabel
     local TopBar
@@ -12208,17 +12200,13 @@ function Library:CreateWindow(WindowInfo)
             )
         end))
 
-        if WindowInfo.Center then
-            MainFrame.Position = UDim2.new(0.5, -MainFrame.Size.X.Offset / 2, 0.5, -MainFrame.Size.Y.Offset / 2)
-        end
-
         --// Top Bar \\-
         TopBar = New("Frame", {
             BackgroundTransparency = 1,
             Size = UDim2.new(1, 0, 0, 48),
             Parent = MainFrame,
         })
-        Library:MakeDraggable(MainFrame, TopBar, false, true, WindowSnapConfig)
+        StopDragging = Library:MakeDraggable(MainFrame, TopBar, false, true, WindowSnapConfig)
 
         --// Title \\--
         TitleHolder = New("Frame", {
@@ -12460,7 +12448,7 @@ function Library:CreateWindow(WindowInfo)
             Size = UDim2.new(1, -(WindowInfo.Resizable and FooterHeight or 0) - 16, 1, 0),
             TextTruncate = Enum.TextTruncate.AtEnd,
             Text = WindowInfo.Footer,
-            TextSize = 14,
+            TextSize = 12,
             TextTransparency = 0.5,
             Parent = BottomBar,
         })
@@ -12477,7 +12465,7 @@ function Library:CreateWindow(WindowInfo)
                 AutoButtonColor = false,
                 Active = true,
                 ZIndex = 5,
-                Parent = BottomBar,
+                Parent = MainFrame,
             })
 
             StopResizing = Library:MakeResizable(MainFrame, ResizeButton, function()
@@ -12839,38 +12827,40 @@ function Library:CreateWindow(WindowInfo)
     function Window:UpdateResponsiveLayout(Refit: boolean?)
         if ResponsiveBusy or Library.Unloaded then return end
         ResponsiveBusy = true
-        if Refit then Library:SetDPIScale((Library.RequestedDPIScale or Library.DPIScale) * 100) end
+        if Refit then
+            if StopDragging then StopDragging() end
+            if StopResizing then StopResizing() end
+            Library:SetDPIScale((Library.RequestedDPIScale or Library.DPIScale) * 100)
+        end
         local Bounds = Floats.AbsoluteSize
         local Scale = Library.DPIScale
         local Top = Library.IsMobile and WindowInfo.ShowMobileButtons ~= false and 52 or 8
         local MaxWidth = math.max(1, (Bounds.X - 16) / Scale)
         local MaxHeight = math.max(1, (Bounds.Y - Top - 8) / Scale)
-        FooterHeight = Library.IsMobile and WindowInfo.Resizable and 44 / Scale or 20
+        FooterHeight = Library.IsMobile and 20 / Scale or 20
         local MinHeight = math.min(math.max(Library.IsMobile and 200 or 240, 50 + FooterHeight + 80), MaxHeight)
         local Desired = Refit and PreferredSize or MainFrame.Size
-        local Width = math.clamp(Desired.X.Offset, math.min(320, MaxWidth), MaxWidth)
-        local Height = math.clamp(Desired.Y.Offset, MinHeight, MaxHeight)
+        local Width = math.max(Desired.X.Offset, math.min(320, MaxWidth))
+        local Height = math.max(Desired.Y.Offset, MinHeight)
+        if Refit then
+            Width, Height = math.min(Width, MaxWidth), math.min(Height, MaxHeight)
+        end
         Library.MinSize = Vector2.new(math.min(320, MaxWidth), MinHeight)
         MainFrame.Size = UDim2.fromOffset(Width, Height)
-        local X = MainFrame.Position.X.Scale * Bounds.X + MainFrame.Position.X.Offset
-        local Y = MainFrame.Position.Y.Scale * Bounds.Y + MainFrame.Position.Y.Offset
-        if Refit and (Library.IsMobile or WindowInfo.Center) then
-            X = (Bounds.X - Width * Scale) / 2
-            Y = Top + (Bounds.Y - Top - 8 - Height * Scale) / 2
-        end
-        MainFrame.Position = UDim2.fromOffset(
-            math.clamp(X, 8, math.max(8, Bounds.X - Width * Scale - 8)),
-            math.clamp(Y, Top, math.max(Top, Bounds.Y - Height * Scale - 8))
-        )
         BottomBar.Size = UDim2.new(1, 0, 0, FooterHeight)
         BottomClip.Size = BottomBar.Size
         BottomBackground.Size = UDim2.new(1, 0, 0, math.max(FooterHeight, WindowInfo.CornerRadius * 2))
         BottomLine.Position = UDim2.new(0, 0, 1, -FooterHeight)
         DividerLine.Size = UDim2.new(0, 1, 1, -FooterHeight - 1)
         FooterLabel.Size = UDim2.new(1, -(WindowInfo.Resizable and FooterHeight or 0) - 16, 1, 0)
+        FooterLabel.TextSize = Library.IsMobile and math.min(12, 12 / Scale) or 12
         if ResizeButton then
-            ResizeButton.Size = UDim2.fromOffset(FooterHeight, FooterHeight)
-            local IconSize = Library.IsMobile and 22 / Scale or 16
+            local HitSize = Library.IsMobile and 44 / Scale or FooterHeight
+            local Extension = HitSize - FooterHeight
+            ResizeButton.Size = UDim2.fromOffset(HitSize, HitSize)
+            ResizeButton.Position = UDim2.new(1, Extension - WindowInfo.CornerRadius / 4, 1, Extension)
+            ResizeGrip.Position = UDim2.fromOffset(FooterHeight / 2, FooterHeight / 2)
+            local IconSize = Library.IsMobile and 18 / Scale or 16
             ResizeGrip.Size = UDim2.fromOffset(IconSize, IconSize)
         end
         local Sidebar = Window:GetSidebarWidth()
@@ -15870,7 +15860,10 @@ function Library:CreateWindow(WindowInfo)
             MainFrame.Visible = Library.Toggled
         end
 
-        if not Library.Toggled and StopResizing then StopResizing() end
+        if not Library.Toggled then
+            if StopResizing then StopResizing() end
+            if StopDragging then StopDragging() end
+        end
 
         if WindowInfo.UnlockMouseWhileOpen then
             ModalElement.Modal = Library.Toggled
@@ -16004,7 +15997,10 @@ function Library:CreateWindow(WindowInfo)
 
         local LockButton = Library:AddDraggableButton("锁定", function(self)
             Library.CantDragForced = not Library.CantDragForced
-            if Library.CantDragForced and StopResizing then StopResizing() end
+            if Library.CantDragForced then
+                if StopResizing then StopResizing() end
+                if StopDragging then StopDragging() end
+            end
             self:SetText(Library.CantDragForced and "解锁" or "锁定")
             self.Button.Size = UDim2.fromOffset(56, 36)
         end, true)
@@ -16082,6 +16078,14 @@ function Library:CreateWindow(WindowInfo)
     Window.MainFrame = MainFrame
     Library.Window = Window
     Window:UpdateResponsiveLayout(true)
+    if WindowInfo.Center then
+        local Bounds, Scale = Floats.AbsoluteSize, Library.DPIScale
+        local Top = Library.IsMobile and WindowInfo.ShowMobileButtons ~= false and 52 or 8
+        MainFrame.Position = UDim2.fromOffset(
+            (Bounds.X - MainFrame.Size.X.Offset * Scale) / 2,
+            Top + (Bounds.Y - Top - 8 - MainFrame.Size.Y.Offset * Scale) / 2
+        )
+    end
     Library:GiveSignal(Floats:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() Window:UpdateResponsiveLayout(true) end))
     Library:GiveSignal(MainFrame:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() Window:UpdateResponsiveLayout() end))
 
