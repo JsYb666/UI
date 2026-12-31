@@ -1,4 +1,5 @@
 -- Based on Obsidian by deividcomsono.
+-- SPDX-License-Identifier: MIT; see LICENSE.
 local cloneref = (cloneref or clonereference or function(instance: any)
     return instance
 end)
@@ -274,7 +275,7 @@ local Library = {
     OriginalMinSize = Vector2.new(480, 360),
     MinSize = Vector2.new(480, 360),
     DPIScale = 1,
-    TXLayoutRevision = 2,
+    TXLayoutRevision = 3,
     CornerRadius = 4,
 
     --// Scheme \\--
@@ -1615,8 +1616,7 @@ function Library:SetDPIScale(DPIScale: number)
     local Scale = Library.RequestedDPIScale
     if Library.IsMobile and Library.Floats then
         local Bounds = Library.Floats.AbsoluteSize
-        local Top = Library.MobileControlsVisible == false and 8 or 52
-        Scale = math.min(Scale, math.max(0.35, (Bounds.X - 16) / 360), math.max(0.35, (Bounds.Y - Top - 8) / 280))
+        Scale = math.min(Scale, math.max(0.35, (Bounds.X - 16) / 360), math.max(0.35, (Bounds.Y - 16) / 280))
     end
     Library.DPIScale = Scale
     Library.MinSize = Library.OriginalMinSize
@@ -11793,6 +11793,7 @@ end
 function Library:CreateWindow(WindowInfo)
     WindowInfo = Library:Validate(WindowInfo, Templates.Window)
     local PreferredSize = WindowInfo.Size
+    local UserResized = false
     local ViewportSize: Vector2 = workspace.CurrentCamera.ViewportSize
     if RunService:IsStudio() and ViewportSize.X <= 5 and ViewportSize.Y <= 5 then
         repeat
@@ -12471,6 +12472,7 @@ function Library:CreateWindow(WindowInfo)
             StopResizing = Library:MakeResizable(MainFrame, ResizeButton, function()
                 Window:UpdateResponsiveLayout()
                 PreferredSize = MainFrame.Size
+                UserResized = true
                 for _, Tab in Library.Tabs do
                     Tab:Resize(true)
                 end
@@ -12810,7 +12812,9 @@ function Library:CreateWindow(WindowInfo)
         DividerLine.Position = UDim2.fromOffset(Width, 0)
 
         TitleHolder.Size = UDim2.new(0, Width, 1, 0)
-        RightWrapper.Size = UDim2.new(1, -Width - 57 - 1, 1, -16)
+        local MobileWidth = Library.IsMobile and WindowInfo.ShowMobileButtons ~= false and 124 or 0
+        RightWrapper.Position = UDim2.new(1, -49 - MobileWidth, 0.5, 0)
+        RightWrapper.Size = UDim2.new(1, -Width - 57 - 1 - MobileWidth, 1, -16)
         Tabs.Size = UDim2.new(0, Width, 1, -50 - FooterHeight)
         Container.Size = UDim2.new(1, -Width - 1, 1, -50 - FooterHeight)
 
@@ -12834,16 +12838,19 @@ function Library:CreateWindow(WindowInfo)
         end
         local Bounds = Floats.AbsoluteSize
         local Scale = Library.DPIScale
-        local Top = Library.IsMobile and WindowInfo.ShowMobileButtons ~= false and 52 or 8
         local MaxWidth = math.max(1, (Bounds.X - 16) / Scale)
-        local MaxHeight = math.max(1, (Bounds.Y - Top - 8) / Scale)
+        local MaxHeight = math.max(1, (Bounds.Y - 16) / Scale)
         FooterHeight = Library.IsMobile and 20 / Scale or 20
         local MinHeight = math.min(math.max(Library.IsMobile and 200 or 240, 50 + FooterHeight + 80), MaxHeight)
         local Desired = Refit and PreferredSize or MainFrame.Size
         local Width = math.max(Desired.X.Offset, math.min(320, MaxWidth))
         local Height = math.max(Desired.Y.Offset, MinHeight)
         if Refit then
-            Width, Height = math.min(Width, MaxWidth), math.min(Height, MaxHeight)
+            if Library.IsMobile and not UserResized then
+                Width, Height = MaxWidth, MaxHeight
+            else
+                Width, Height = math.min(Width, MaxWidth), math.min(Height, MaxHeight)
+            end
         end
         Library.MinSize = Vector2.new(math.min(320, MaxWidth), MinHeight)
         MainFrame.Size = UDim2.fromOffset(Width, Height)
@@ -12870,7 +12877,8 @@ function Library:CreateWindow(WindowInfo)
             Sidebar = WindowInfo.SidebarCompactWidth
         end
         Window:SetSidebarWidth(Sidebar)
-        local HeaderWidth = math.max(1, Width - Window:GetSidebarWidth() - 58)
+        local MobileWidth = Library.IsMobile and WindowInfo.ShowMobileButtons ~= false and 124 or 0
+        local HeaderWidth = math.max(1, Width - Window:GetSidebarWidth() - 58 - MobileWidth)
         local SearchWidth = WindowInfo.SearchbarSize.X.Scale * HeaderWidth + WindowInfo.SearchbarSize.X.Offset
         if IsDefaultSearchbarSize then SearchWidth = HeaderWidth * (CurrentTabInfo.Visible and 0.5 or 1) end
         if Library.IsMobile then SearchWidth = math.min(180, SearchWidth) end
@@ -15991,9 +15999,23 @@ function Library:CreateWindow(WindowInfo)
     end
 
     if Library.IsMobile then
+        local MobileHost = New("Frame", {
+            Name = "MobileControls", BackgroundTransparency = 1,
+            AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -49, 0.5, 0),
+            Size = UDim2.fromOffset(118, 40), Parent = TopBar,
+        })
+        local MobileLauncher = New("Frame", {
+            Name = "MobileLauncher", BackgroundTransparency = 1,
+            Position = UDim2.fromOffset(6, 6), Size = UDim2.fromOffset(56, 40),
+            Visible = false, Parent = Floats,
+        })
+        if WindowInfo.MobileButtonsSide == "Right" then
+            MobileLauncher.AnchorPoint = Vector2.new(1, 0)
+            MobileLauncher.Position = UDim2.new(1, -6, 0, 6)
+        end
         local ToggleButton = Library:AddDraggableButton("开关", function()
             Library:Toggle()
-        end, true)
+        end, true, true)
 
         local LockButton = Library:AddDraggableButton("锁定", function(self)
             Library.CantDragForced = not Library.CantDragForced
@@ -16002,29 +16024,27 @@ function Library:CreateWindow(WindowInfo)
                 if StopDragging then StopDragging() end
             end
             self:SetText(Library.CantDragForced and "解锁" or "锁定")
-            self.Button.Size = UDim2.fromOffset(56, 36)
-        end, true)
-        ToggleButton.Button.Size = UDim2.fromOffset(56, 36)
-        LockButton.Button.Size = UDim2.fromOffset(56, 36)
+            self.Button.Size = UDim2.fromOffset(56, 40)
+        end, true, true)
+        ToggleButton.Button.Size = UDim2.fromOffset(56, 40)
+        LockButton.Button.Size = UDim2.fromOffset(56, 40)
+        ToggleButton.Button.AnchorPoint, LockButton.Button.AnchorPoint = Vector2.zero, Vector2.zero
+        ToggleButton.Button.Position = UDim2.fromOffset(0, 0)
+        LockButton.Button.Position = UDim2.fromOffset(62, 0)
+        LockButton.Button.Parent = MobileHost
+        Library:MakeDraggable(MobileLauncher, ToggleButton.Button, true)
+        table.insert(Library.DraggableElements, MobileLauncher)
 
-        if WindowInfo.MobileButtonsSide == "Right" then
-            ToggleButton.Button.AnchorPoint = Vector2.new(1, 0)
-            ToggleButton.Button.Position = UDim2.new(1, -6, 0, 6)
-
-            LockButton.Button.AnchorPoint = Vector2.new(1, 0)
-            LockButton.Button.Position = UDim2.new(1, -(ToggleButton.Button.Size.X.Offset + 12), 0, 6)
-        else
-            ToggleButton.Button.AnchorPoint = Vector2.new(0, 0)
-            ToggleButton.Button.Position = UDim2.fromOffset(6, 6)
-
-            LockButton.Button.AnchorPoint = Vector2.new(0, 0)
-            LockButton.Button.Position = UDim2.fromOffset(ToggleButton.Button.Size.X.Offset + 12, 6)
+        local function SyncMobileButtons()
+            local Visible = WindowInfo.ShowMobileButtons ~= false
+            MobileHost.Visible = Visible and MainFrame.Visible
+            MobileLauncher.Visible = Visible and not MainFrame.Visible
+            ToggleButton.Button.Parent = MainFrame.Visible and MobileHost or MobileLauncher
+            ToggleButton.Button.Visible, LockButton.Button.Visible = Visible, Visible
         end
-
-        if WindowInfo.ShowMobileButtons == false then
-            ToggleButton.Button.Visible = false
-            LockButton.Button.Visible = false
-        end
+        Library:GiveSignal(MainFrame:GetPropertyChangedSignal("Visible"):Connect(SyncMobileButtons))
+        SyncMobileButtons()
+        Window.MobileControls = {Host = MobileHost, Launcher = MobileLauncher, Toggle = ToggleButton, Lock = LockButton}
     end
 
     --// Execution \\--
@@ -16080,10 +16100,9 @@ function Library:CreateWindow(WindowInfo)
     Window:UpdateResponsiveLayout(true)
     if WindowInfo.Center then
         local Bounds, Scale = Floats.AbsoluteSize, Library.DPIScale
-        local Top = Library.IsMobile and WindowInfo.ShowMobileButtons ~= false and 52 or 8
         MainFrame.Position = UDim2.fromOffset(
             (Bounds.X - MainFrame.Size.X.Offset * Scale) / 2,
-            Top + (Bounds.Y - Top - 8 - MainFrame.Size.Y.Offset * Scale) / 2
+            (Bounds.Y - MainFrame.Size.Y.Offset * Scale) / 2
         )
     end
     Library:GiveSignal(Floats:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() Window:UpdateResponsiveLayout(true) end))
