@@ -1,5 +1,5 @@
 -- Based on Obsidian by deividcomsono.
--- SPDX-License-Identifier: MIT; see LICENSE.
+-- SPDX-License-Identifier: MIT; see LICENSE
 local cloneref = (cloneref or clonereference or function(instance: any)
     return instance
 end)
@@ -275,7 +275,7 @@ local Library = {
     OriginalMinSize = Vector2.new(480, 360),
     MinSize = Vector2.new(480, 360),
     DPIScale = 1,
-    TXLayoutRevision = 3,
+    TXLayoutRevision = 4,
     CornerRadius = 4,
 
     --// Scheme \\--
@@ -12814,9 +12814,8 @@ function Library:CreateWindow(WindowInfo)
         DividerLine.Position = UDim2.fromOffset(Width, 0)
 
         TitleHolder.Size = UDim2.new(0, Width, 1, 0)
-        local MobileWidth = Library.IsMobile and WindowInfo.ShowMobileButtons ~= false and 124 or 0
-        RightWrapper.Position = UDim2.new(1, -49 - MobileWidth, 0.5, 0)
-        RightWrapper.Size = UDim2.new(1, -Width - 57 - 1 - MobileWidth, 1, -16)
+        RightWrapper.Position = UDim2.new(1, -49, 0.5, 0)
+        RightWrapper.Size = UDim2.new(1, -Width - 57 - 1, 1, -16)
         Tabs.Size = UDim2.new(0, Width, 1, -50 - FooterHeight)
         Container.Size = UDim2.new(1, -Width - 1, 1, -50 - FooterHeight)
 
@@ -12879,8 +12878,7 @@ function Library:CreateWindow(WindowInfo)
             Sidebar = WindowInfo.SidebarCompactWidth
         end
         Window:SetSidebarWidth(Sidebar)
-        local MobileWidth = Library.IsMobile and WindowInfo.ShowMobileButtons ~= false and 124 or 0
-        local HeaderWidth = math.max(1, Width - Window:GetSidebarWidth() - 58 - MobileWidth)
+        local HeaderWidth = math.max(1, Width - Window:GetSidebarWidth() - 58)
         local SearchWidth = WindowInfo.SearchbarSize.X.Scale * HeaderWidth + WindowInfo.SearchbarSize.X.Offset
         if IsDefaultSearchbarSize then SearchWidth = HeaderWidth * (CurrentTabInfo.Visible and 0.5 or 1) end
         if Library.IsMobile then SearchWidth = math.min(180, SearchWidth) end
@@ -16005,23 +16003,9 @@ function Library:CreateWindow(WindowInfo)
     end
 
     if Library.IsMobile then
-        local MobileHost = New("Frame", {
-            Name = "MobileControls", BackgroundTransparency = 1,
-            AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -49, 0.5, 0),
-            Size = UDim2.fromOffset(118, 40), Parent = TopBar,
-        })
-        local MobileLauncher = New("Frame", {
-            Name = "MobileLauncher", BackgroundTransparency = 1,
-            Position = UDim2.fromOffset(6, 6), Size = UDim2.fromOffset(56, 40),
-            Visible = false, Parent = Floats,
-        })
-        if WindowInfo.MobileButtonsSide == "Right" then
-            MobileLauncher.AnchorPoint = Vector2.new(1, 0)
-            MobileLauncher.Position = UDim2.new(1, -6, 0, 6)
-        end
         local ToggleButton = Library:AddDraggableButton("开关", function()
             Library:Toggle()
-        end, true, true)
+        end, true)
 
         local LockButton = Library:AddDraggableButton("锁定", function(self)
             Library.CantDragForced = not Library.CantDragForced
@@ -16031,26 +16015,23 @@ function Library:CreateWindow(WindowInfo)
             end
             self:SetText(Library.CantDragForced and "解锁" or "锁定")
             self.Button.Size = UDim2.fromOffset(56, 40)
-        end, true, true)
+        end, true)
         ToggleButton.Button.Size = UDim2.fromOffset(56, 40)
         LockButton.Button.Size = UDim2.fromOffset(56, 40)
-        ToggleButton.Button.AnchorPoint, LockButton.Button.AnchorPoint = Vector2.zero, Vector2.zero
-        ToggleButton.Button.Position = UDim2.fromOffset(0, 0)
-        LockButton.Button.Position = UDim2.fromOffset(62, 0)
-        LockButton.Button.Parent = MobileHost
-        Library:MakeDraggable(MobileLauncher, ToggleButton.Button, true)
-        table.insert(Library.DraggableElements, MobileLauncher)
-
-        local function SyncMobileButtons()
-            local Visible = WindowInfo.ShowMobileButtons ~= false
-            MobileHost.Visible = Visible and MainFrame.Visible
-            MobileLauncher.Visible = Visible and not MainFrame.Visible
-            ToggleButton.Button.Parent = MainFrame.Visible and MobileHost or MobileLauncher
-            ToggleButton.Button.Visible, LockButton.Button.Visible = Visible, Visible
+        if WindowInfo.MobileButtonsSide == "Right" then
+            ToggleButton.Button.AnchorPoint = Vector2.new(1, 0)
+            ToggleButton.Button.Position = UDim2.new(1, -6, 0, 6)
+            LockButton.Button.AnchorPoint = Vector2.new(1, 0)
+            LockButton.Button.Position = UDim2.new(1, -(ToggleButton.Button.Size.X.Offset + 12), 0, 6)
+        else
+            ToggleButton.Button.AnchorPoint = Vector2.zero
+            ToggleButton.Button.Position = UDim2.fromOffset(6, 6)
+            LockButton.Button.AnchorPoint = Vector2.zero
+            LockButton.Button.Position = UDim2.fromOffset(ToggleButton.Button.Size.X.Offset + 12, 6)
         end
-        Library:GiveSignal(MainFrame:GetPropertyChangedSignal("Visible"):Connect(SyncMobileButtons))
-        SyncMobileButtons()
-        Window.MobileControls = {Host = MobileHost, Launcher = MobileLauncher, Toggle = ToggleButton, Lock = LockButton}
+        ToggleButton.Button.Visible = WindowInfo.ShowMobileButtons ~= false
+        LockButton.Button.Visible = WindowInfo.ShowMobileButtons ~= false
+        Window.MobileControls = {Toggle = ToggleButton, Lock = LockButton}
     end
 
     --// Execution \\--
